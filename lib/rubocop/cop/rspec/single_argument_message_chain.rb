@@ -38,8 +38,12 @@ module RuboCop
             method = node.method_name
             msg = format(MSG, recommended: replacement(method), called: method)
 
-            add_offense(node.loc.selector, message: msg) do |corrector|
-              autocorrect(corrector, node, method, arg)
+            if arg.array_type?
+              add_offense(node.loc.selector, message: msg)
+            else
+              add_offense(node.loc.selector, message: msg) do |corrector|
+                autocorrect(corrector, node, method, arg)
+              end
             end
           end
         end
@@ -49,15 +53,14 @@ module RuboCop
         def autocorrect(corrector, node, method, arg)
           corrector.replace(node.loc.selector, replacement(method))
           autocorrect_hash_arg(corrector, node, arg) if single_key_hash?(arg)
-          autocorrect_array_arg(corrector, arg) if arg.array_type?
         end
 
         def valid_usage?(node)
           case node.type
+          when :array
+            false
           when :hash
             !single_key_hash?(node) || chain?(node.pairs.first.key)
-          when :array
-            !single_element_array?(node) || chain?(node.children.first)
           else
             chain?(node)
           end
@@ -68,22 +71,12 @@ module RuboCop
           !message.literal? || message.to_s.include?('.')
         end
 
-        def single_element_array?(node)
-          node.child_nodes.one?
-        end
-
         def autocorrect_hash_arg(corrector, node, arg)
           pair = arg.pairs.first
           corrector.replace(
             node.loc.selector.end.join(node.source_range.end),
             "(#{key_to_arg(pair.key)}).and_return(#{pair.value.source})"
           )
-        end
-
-        def autocorrect_array_arg(corrector, arg)
-          value = arg.children.first
-
-          corrector.replace(arg, value.source)
         end
 
         def key_to_arg(node)
